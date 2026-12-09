@@ -586,11 +586,21 @@ def _materialize_figure(visual: dict, context: dict, work: Path) -> str:
     source = _source_path(visual, context)
     if not source:
         raise FileNotFoundError(f"Source figure file not found: {visual.get('file')}")
-    target = work / "assets" / f"figure-{hashlib.sha256((str(visual.get('id')) + source).encode()).hexdigest()[:12]}.png"
+    # The crop is part of the cache key: refining a rectangle must never reuse the previous bitmap.
+    signature = repr((visual.get("id"), source, visual.get("page"), visual.get("rect")))
+    target = work / "assets" / f"figure-{hashlib.sha256(signature.encode('utf-8')).hexdigest()[:16]}.png"
     target.parent.mkdir(parents=True, exist_ok=True)
     with fitz.open(source) as document:
-        page = document[int(visual["page"]) - 1]
-        clip = fitz.Rect(visual["rect"]) if visual.get("rect") else page.rect
+        number = int(visual["page"])
+        if not 1 <= number <= document.page_count:
+            raise ValueError(f"Figure page {number} is outside 1-{document.page_count} for {Path(source).name}.")
+        page = document[number - 1]
+        clip = page.rect
+        if visual.get("rect"):
+            requested = fitz.Rect([float(value) for value in visual["rect"]])
+            clip = requested & page.rect  # intersection only; never draw outside the original page
+            if clip.is_empty or clip.width < 2 or clip.height < 2:
+                raise ValueError(f"Crop rectangle {visual['rect']} does not intersect page {number} of {Path(source).name}.")
         pixmap = page.get_pixmap(matrix=fitz.Matrix(1.8, 1.8), clip=clip, alpha=False)
         pixmap.save(target)
     return str(target)

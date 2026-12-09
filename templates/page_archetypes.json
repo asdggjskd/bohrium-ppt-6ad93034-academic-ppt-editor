@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "purpose": "Reusable per-role page skeletons for academic decks. Guidance for the agent authoring pages.json; not a source of scientific content and never a substitute for evidence.",
+  "rules": {
+    "claim": "One claim per page, written as a sentence the evidence supports.",
+    "bullet_budget": [3, 5],
+    "bullet_words_target": 25,
+    "numbers": "Copy values, units, conditions and qualifiers verbatim from the page's own evidence quotes.",
+    "evidence": "Each content page needs {file,page|slide|row|line|field,quote} entries whose quotes contain the displayed measured numbers.",
+    "notes": "Spoken narration plus the limit of the evidence and a transition; not a copy of the bullets."
+  },
+  "roles": {
+    "title": {
+      "slots": ["title", "subtitle"],
+      "visual": "none",
+      "notes": "Topic, source material, audience, and the order of the evidence pages."
+    },
+    "problem": {
+      "claim_pattern": "What question the material answers and why it matters.",
+      "slots": ["title", "body"],
+      "visual": "original schematic only if it is on the cited page",
+      "avoid": "Do not turn the abstract into five paragraphs; keep the gap and the objective.",
+      "notes": "State the gap, then the objective, then how the next page addresses it."
+    },
+    "method": {
+      "claim_pattern": "Which design, materials, model or protocol produces the evidence.",
+      "slots": ["title", "body"],
+      "visual": "original workflow/model figure from the same page, or a compact table of conditions copied verbatim",
+      "avoid": "Do not invent parameters; list only conditions that appear in the source.",
+      "notes": "Explain why this design can answer the question and name the controlled conditions."
+    },
+    "result": {
+      "claim_pattern": "The measured effect, with its value, unit and condition.",
+      "slots": ["title", "body"],
+      "visual": "source_figure for images/annotated plots; chart only when every category and series value is literally present in the cited table or text",
+      "avoid": "No rounding, no reconstructed curves from bitmaps, no merging of unequal conditions.",
+      "notes": "Read the figure or values, state the comparison, and say what this result does not establish."
+    },
+    "limitation": {
+      "claim_pattern": "Where the evidence stops: scope, sample, assumptions, unresolved factors.",
+      "slots": ["title", "body"],
+      "visual": "usually none",
+      "avoid": "Do not invent limitations that the material does not state or imply explicitly.",
+      "notes": "Distinguish what the authors report from what this deck could not verify."
+    },
+    "conclusion": {
+      "claim_pattern": "What the results support, at the strength of the reported evidence.",
+      "slots": ["title", "body"],
+      "visual": "optional summary table whose cells are copied from cited pages",
+      "avoid": "Do not upgrade a conditional finding into a general claim.",
+      "notes": "Close on the supported claim and the immediate next step stated in the material."
+    }
+  }
+}

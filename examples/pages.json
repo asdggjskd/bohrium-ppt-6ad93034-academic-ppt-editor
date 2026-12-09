@@ -1,0 +1,44 @@
+{
+  "schema_version": "1",
+  "meta": {
+    "label": "示例：合成输入结构，不是正式案例答案",
+    "language": "en"
+  },
+  "pages": [
+    {
+      "id": "p01",
+      "role": "title",
+      "claim": "Example: evidence-bound processing study",
+      "layout": "title",
+      "slots": {
+        "title": "Example: evidence-bound processing study",
+        "subtitle": "Synthetic interface example",
+        "body": []
+      },
+      "notes": "State that this is only a synthetic interface example.",
+      "evidence": [],
+      "visuals": []
+    },
+    {
+      "id": "p02",
+      "role": "result",
+      "claim": "The illustrative comparison retains the original decimal precision and does not imply statistical significance or scientific validity.",
+      "layout": "title_and_content",
+      "slots": {
+        "title": "Example: preserve source precision",
+        "body": [
+          "The synthetic response for condition A is 12.5 units under the example protocol, and this value is supplied only for interface testing.",
+          "The synthetic response for condition B is 11.8 units under the example protocol, and this value is supplied only for interface testing.",
+          "The illustrative comparison retains the original decimal precision and does not imply statistical significance or scientific validity."
+        ]
+      },
+      "notes": "Read the exact values and state the explicit limitation before transitioning.",
+      "evidence": [
+        {"file": "source.md", "field": "text", "quote": "The synthetic response for condition A is 12.5 units under the example protocol, and this value is supplied only for interface testing."},
+        {"file": "source.md", "field": "text", "quote": "The synthetic response for condition B is 11.8 units under the example protocol, and this value is supplied only for interface testing."},
+        {"file": "source.md", "field": "text", "quote": "The illustrative comparison retains the original decimal precision and does not imply statistical significance or scientific validity."}
+      ],
+      "visuals": []
+    }
+  ]
+}

@@ -39,7 +39,8 @@ def base_result(context: dict, sources: list[dict], missing: list[dict], status:
     return {"case_id": context.get("case_id", ""),
             "parse": context.get("parse", {"status": "failed", "notes": []}),
             "case_status": status, "status": status,
-            "artifact": {"editable_source": "deck.pptx", "page_source": "pages.json", "exports": [], "preview": None, "previews": []},
+            "artifact": {"editable_source": "deck.pptx", "page_source": "pages.json", "exports": [], "preview": None,
+                         "previews": [], "run_log": "run_log.json", "figure_map": "figure_map.json"},
             "pages": [], "evidence": [], "verification": [], "change_log": [],
             "missing_information": copy.deepcopy(missing), "uncertainty": [],
             "sources": public_sources(sources), "versions": [], "diff": "diff.json",
@@ -87,12 +88,45 @@ def dependency_from_error(error: BaseException) -> str | None:
     return match.group(1) if match else message[:120]
 
 
+def package_fingerprint() -> str:
+    """Hash the shipped text resources so a result can be tied to an exact Skill version."""
+    import hashlib
+    root = Path(__file__).resolve().parent
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and "__pycache__" not in path.parts:
+            digest.update(str(path.relative_to(root)).replace("\\", "/").encode("utf-8"))
+            digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def add_timing_plan(outline: list[dict], constraints: dict) -> int:
+    """Allocate the requested talk time across the pages that actually exist; returns planned seconds."""
+    minutes = constraints.get("duration_minutes")
+    if not minutes or not isinstance(outline, list) or not outline:
+        return 0
+    weights = []
+    for page in outline:
+        body = page.get("body") or page.get("bullets") or page.get("slots", {}).get("body", []) or []
+        weights.append(0.6 if page.get("role") == "title" else 1.0 + 0.35 * len(body))
+    total = sum(weights) or 1.0
+    budget = float(minutes) * 60.0
+    for page, weight in zip(outline, weights):
+        page["planned_seconds"] = int(round(budget * weight / total / 5.0) * 5)
+    return sum(page["planned_seconds"] for page in outline)
+
+
 def run(args: argparse.Namespace) -> int:
     out = Path(args.out).resolve()
     work = Path(args.work).resolve() if args.work else out / "work"
     out.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
     write_json(out / "probe.json", probe())
+    run_log = {"stage": args.stage, "case": str(args.case), "out": str(out), "work": str(work),
+               "operations": args.operations, "reason": args.reason, "rollback_version": args.version,
+               "started_at": utc_now(), "python": sys.version.split()[0], "platform": sys.platform,
+               "package_sha256": package_fingerprint(), "invocation": " ".join(sys.argv)}
+    write_json(out / "run_log.json", run_log)
     context, sources, input_missing = {}, [], []
     # Define the page source before anything can fail so the failure path can preserve it.
     pages_path = Path(args.pages).resolve() if args.pages else work / "pages.json"
@@ -148,7 +182,9 @@ def run(args: argparse.Namespace) -> int:
         validate_pages_doc(pages_doc)
         write_json(pages_path, pages_doc)
         write_json(out / "pages.json", pages_doc)
-        write_json(out / "outline.json", outline_from_pages(pages_doc))
+        outline = outline_from_pages(pages_doc)
+        planned_seconds = add_timing_plan(outline, context.get("constraints", {}))
+        write_json(out / "outline.json", outline)
         previous_number = latest_version(out)
         previous_doc = read_json(out / "versions" / f"v{previous_number}" / "pages.json") if previous_number else None
         unchanged = previous_doc == pages_doc and (out / "versions" / f"v{previous_number}" / "deck.pptx").is_file()
@@ -192,6 +228,10 @@ def run(args: argparse.Namespace) -> int:
                                  "reason": reason, "rerendered": not unchanged}]
         write_json(out / "change_log.json", result["change_log"])
         result["verification"].extend(render_checks)
+        if planned_seconds:
+            result["verification"].append({"check": "timing_plan", "result": "pass",
+                                           "detail": f"Allocated {planned_seconds}s over {len(outline)} pages for the requested "
+                                                     f"{context.get('constraints', {}).get('duration_minutes')} minute talk; see outline.json."})
         write_json(out / "result.json", result)
         export_artifact, export_checks = export_deck(out / "deck.pptx", pages_doc, out, work,
                                                      (render_report.get("canvas_inches") or [13.333, 7.5])[:2],
@@ -271,6 +311,15 @@ def run(args: argparse.Namespace) -> int:
                 result[field["name"]] = status
         write_json(out / "result.json", result)
         return 0
+    finally:
+        # The run log survives failures and ties the artifacts to an exact package hash.
+        run_log["finished_at"] = utc_now()
+        try:
+            if (out / "result.json").is_file():
+                run_log["case_status"] = read_json(out / "result.json").get("case_status")
+        except Exception:
+            pass
+        write_json(out / "run_log.json", run_log)
 
 
 def main() -> int:

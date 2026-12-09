@@ -1,0 +1,20 @@
+{
+  "name": "Evidence-first academic layout",
+  "slide_width_inches": 13.333,
+  "slide_height_inches": 7.5,
+  "font": "Noto Sans CJK SC",
+  "title_size_pt": 30,
+  "body_size_pt": 22,
+  "minimum_body_size_pt": 18,
+  "maximum_body_reduction_pt": 4,
+  "maximum_bullets_per_page": 5,
+  "colors": {
+    "title": "#17233C",
+    "body": "#26354A",
+    "accent": "#235789",
+    "muted": "#5D6B7A"
+  },
+  "image_fit": "contain",
+  "auto_fit": false,
+  "evidence_in_notes": true
+}

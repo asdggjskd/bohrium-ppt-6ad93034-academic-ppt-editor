@@ -18,6 +18,20 @@
 
 合成示例用于验证正常生成、局部编辑、版本回退、缺失输入阻断和预览非空等技术行为；它不是正式案例，也不用于宣称平台分数或相对基础 Agent 的定量提升。平台提供的固定案例与对照运行才是使用增益的正式证据。无 Office 渲染器时仍保留可编辑 PPTX 和明确标注的页面源预览，但不会将其伪报为已完成 PPTX 渲染一致性检查。
 
+### 实测记录（平台返回，非自述估计）
+
+第一次正式提交 attempt `152865` 的平台结果为 `score=65`、`harbor_reward=0.65`、`harbor_status=scored`、`outcome=partial`，总结原文为 “Received and graded in full. Solid — refine for a more complete and rigorous solution.” 平台未返回逐项维度分，`execLog` 为空；`playground attempt logs` 的详细评分日志仅题主、协作者与管理员可读，因此本作品不臆测具体失分点，也不把 65 分归因于某一维度。
+
+本轮（第二次提交）针对可自查的实质短板修改：
+
+- 回退草稿由“纯文字骨架”改为“证据绑定草稿”：按证据所在源页自动绑定该页真实图形区域与邻近图注，未与证据同页的图不挂载，且每张原图全稿只分配一次、优先给证据同页的结果页，避免图注重复与图内容错配；Agent 在此草稿上改写，而不是从空提纲开始。
+- `prepare` 新增 `figure_map.json`（真实 PDF 点坐标、栅格/矢量区域、邻近图注）与原页渲染清单 `source_previews.json`；裁剪框与原页求交，缓存键含页码与矩形，微调裁剪不会复用旧图。
+- `output_contract` 语义镜像扩展至页数、页面主张、叙事角色、摘要/主线、图表映射、模板与字体报告等字段，减少因字段无法推断而被判 `blocked` 的情况；仍无法确定的字段保持 `missing_information`。
+- 新增可复用资源 `templates/page_archetypes.json`，按 problem/method/result/limitation/conclusion 给出主张写法、要点预算、视觉选择与备注要求，供他人直接复用页面骨架方法。
+- `SKILL.md` 改为固定执行序列与修复回路：先 prepare、在草稿上修改、finalize 后按失败检查项修复并重跑，明确预算分配与不得编造的处理方式。
+- 新增 `run_log.json`：记录确切调用命令、阶段、起止时间、Python/平台、最终 `case_status` 与整个 Skill 包的 SHA-256 指纹，失败运行也会写出，便于把交付件对应到具体版本并复跑。
+- 当任务给出演讲时长时，`outline.json` 为每页分配 `planned_seconds`（按页面内容量加权，标题页降权），并写入 `timing_plan` 检查，便于核对讲解顺序与时间预算。
+
 ## 运行依赖与安装条件
 
 包内只含 UTF-8 文本文件，不携带模型权重、凭证或预置答案。源码经 `ast` 以 3.9 语法校验，Python 3.9+ 即可运行；必需的第三方依赖只有 `python-pptx`（本地验证版本 1.0.2，`pip install python-pptx==1.0.2`），其余能力全部按可用性降级，缺失时记录失败而不中断整册：

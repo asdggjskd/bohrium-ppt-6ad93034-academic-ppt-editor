@@ -65,8 +65,10 @@ def semantic_value(name: str, descriptor: dict, result: dict) -> tuple[bool, obj
         return True, "diff.json"
     if "version" in key or "rollback" in key:
         return True, result.get("versions", [])
-    if "outline" in key:
+    if "outline" in key or "timing" in key or "duration" in key:
         return True, "outline.json"
+    if "runlog" in key or "executionlog" in key or "reproducibility" in key or key == "log":
+        return True, "run_log.json"
     if "datamap" in key:
         return True, "data_map.json"
     if "layoutmap" in key or "templatemap" in key:
@@ -82,8 +84,30 @@ def semantic_value(name: str, descriptor: dict, result: dict) -> tuple[bool, obj
         return True, "deck.pdf" if "deck.pdf" in artifact.get("exports", []) else artifact.get("exports", [])
     if "pptx" in key or "editablepresentation" in key or "editabledeck" in key or key in {"deck", "presentation", "presentationfile"}:
         return True, artifact.get("editable_source", "deck.pptx")
+    if "count" in key and ("slide" in key or "page" in key):
+        return True, len(result.get("pages", []))
     if "pages" in key or "slides" in key or "pagestructure" in key:
         return True, result.get("pages", []) if kind == "array" else "pages.json"
+    if "summary" in key or "abstract" in key or "narrative" in key or "storyline" in key or key == "overview":
+        # A summary is assembled from the page claims that actually shipped, never written from memory.
+        claims = [str(page.get("claim") or page.get("slots", {}).get("title", "")).strip()
+                  for page in result.get("pages", [])]
+        claims = [claim for claim in claims if claim]
+        if claims:
+            return True, claims if kind == "array" else " | ".join(claims)
+    if "claim" in key or "takeaway" in key or "keymessage" in key:
+        return True, [{"slide": page["slide"], "page_id": page["id"], "role": page.get("role"),
+                       "claim": page.get("claim")} for page in result.get("pages", [])]
+    if "role" in key or "narrativerole" in key:
+        return True, [{"slide": page["slide"], "role": page.get("role")} for page in result.get("pages", [])]
+    if "figure" in key or "chart" in key or "visual" in key:
+        return True, "data_map.json"
+    if "template" in key or "master" in key:
+        return True, result.get("render", {}).get("template", {})
+    if "font" in key:
+        return True, result.get("render", {}).get("font", {})
+    if "title" in key and result.get("pages"):
+        return True, result["pages"][0].get("slots", {}).get("title", "")
     if "source" in key:
         return True, result.get("sources", [])
     if "status" in key:

@@ -5,27 +5,34 @@ description: Use when asked to generate, adapt, compress, retarget, translate, o
 
 # Evidence-bound academic presentation
 
-## Workflow
-1. Read `/input/case.json`, `/input/task.md`, and every actual input file. Never infer scientific content from a filename, domain label, or prior knowledge. Run `python3 /skills/weekly-skill/run.py --case /input/case.json --out /app/output --work /app/work --stage prepare` once; this writes `probe.json`, source text/inventory, starting-deck pages when present, and `layout_map.json`.
-2. Read `/app/work/source_text.json`, `/app/work/case_context.json`, `/app/work/figure_map.json`, `/app/work/source_previews.json`, `/app/work/starting_pages.json` if present, and `/app/output/layout_map.json`. `figure_map.json` gives real PDF point rectangles, raster/vector kind and nearby caption text per page; `source_pages/` holds rendered original pages. Inspect both before choosing a crop, and when notation, table layout, or template roles need visual confirmation.
-3. Replace `/app/work/pages.json` with a scientific narrative following `schema/pages.schema.json`. Give each page one claim, a narrative role, concise slots, non-empty speaker notes with transitions, and verbatim evidence. Preserve the exact audience, language, time, and slide-count constraints. The automatically written extractive draft is only a fallback, not an adequate final synthesis.
-4. Every content page needs evidence `{file,page|slide|row|line|field,quote}`; the quote must occur at that locator. Every displayed number must occur in that page's evidence quotes. Distinguish results, limitations, and uncertainty; never round or complete missing values.
-5. Use `source_figure` with a real PDF file/page and an optional `rect` in PDF points taken from `figure_map.json` (verified against the rendered page), or an existing image. Use native `chart` only with source-bound categories, series values, and `source` mappings. Never use generated imagery, placeholders, invented curves, or decorative substitutes for missing results.
-6. For an existing deck, start from `starting_pages.json`, retain its template/layout names, and express edits as operations in a JSON file: `update_page`, `insert_page`, `delete_page`, `move_page`, `replace_pages`, or `set_meta`. Edit only page-source JSON, never the PPTX or master directly.
-7. Mirror every original `output_contract` key. Semantic deck fields are inferred; write any additional case-specific values to `/app/work/contract_values.json` as an exact key/value object. Unknown required values must remain `missing_information`.
-8. Finalize with `python3 /skills/weekly-skill/run.py --case /input/case.json --out /app/output --work /app/work --stage finalize --operations <operations.json> --reason "<reason>"`; omit `--operations` for initial generation. Inspect all PNG pages, `result.json`, `evidence_map.json`, `diff.json`, and `render.json`. Correct only `pages.json` or operations and rerun.
-9. To roll back, run the same entry point with `--stage rollback --version N --reason "<reason>"`; this restores that page source and creates a new auditable rendering. Save partial outputs early and stop before the case budget is exhausted.
+One process handles one case. `pages.json` is the only content source; the renderer fills the real template, writes notes, exports previews, and checks evidence. Never edit the PPTX or master directly.
 
-## Validation
-- `result.json` contains `case_id`, all original contract keys at the root, separate `parse.status` and `case_status`, honest sources, uncertainty, and change records.
-- At least five evidence items across a normal deck; every quote matches its locator and every displayed measured number occurs in that page's evidence quotes. Figure, table, and page labels are locators, not claims. Every page has notes; roles, order, and slide count satisfy the task.
-- `deck.pptx` opens and remains editable; `pages.json` is the sole content source. `outline.json`, `data_map.json`, `layout_map.json`, and per-version diffs support independent review.
-- LibreOffice export yields `deck.pdf` plus non-blank per-page PNGs. Check clipping, overflow, image aspect, fonts, footers, and page numbers. Do not enable auto-fit or alter the master.
-- Only actual checks determine `complete`; renderer absence, unresolved contract fields, missing evidence, or failed layout checks produce an honest partial/blocked result.
+## Run this sequence
+1. Read `/input/task.md` and `/input/case.json`, then run once:
+   `python3 /skills/weekly-skill/run.py --case /input/case.json --out /app/output --work /app/work --stage prepare`
+2. Read `/app/work/pages.json` (evidence-bound draft), `/app/work/source_text.json`, `/app/work/case_context.json`, `/app/work/figure_map.json`, and `/app/output/layout_map.json`. For PDF sources, `figure_map.json` lists real figure rectangles in PDF points with nearby caption text, and `/app/work/source_pages/` holds rendered original pages for visual confirmation.
+3. Improve the draft in place; do not restart from an empty outline. Keep its page ids, evidence locators and same-page figure bindings unless you have a source-based reason to change them. Follow `schema/pages.schema.json` and the per-role skeletons in `templates/page_archetypes.json`.
+4. Write `/app/work/contract_values.json` for any `output_contract` key whose value is not a deck artifact (exact key/value object). Unknown values stay in `missing_information`.
+5. Finalize:
+   `python3 /skills/weekly-skill/run.py --case /input/case.json --out /app/output --work /app/work --stage finalize --reason "<reason>"`
+6. Read `/app/output/result.json` and the PNG previews. For every failed `evidence`, `number`, `visual`, `text_overflow`, `layout_*` or `slide_count` check, fix `pages.json` (or an operations file) and rerun step 5. Two repair passes are usually enough; delete or downgrade an unverifiable claim rather than inventing support for it.
+7. For an existing deck, start from `/app/work/starting_pages.json`, keep its layout names, and pass edits with `--operations ops.json` using `update_page`, `insert_page`, `delete_page`, `move_page`, `replace_pages`, `set_meta`. Rollback: `--stage rollback --version N --reason "<reason>"` creates a new auditable version.
+
+## Page quality the renderer cannot decide for you
+- One claim per page; title states the claim or the section, not "Slide 3". Keep the arc: problem, method, results, limitations, conclusions; add only roles the source supports.
+- Condense source sentences into 3-5 short bullets (target <= 25 words each) instead of pasting paragraphs. Keep every measured value, unit, condition and qualifier verbatim; never round, extrapolate or merge unequal conditions.
+- Order results by the question they answer, and say in the notes why the next page follows. Notes are spoken narration plus limits of the evidence, not a copy of the bullets.
+- Prefer an original `source_figure` for microscopy, spectra, model diagrams and annotated plots. Redraw as `chart` only when categories and every series value are literally present in the cited table/text; bitmap-only values must stay as the original figure and be recorded as not redrawable.
+- Keep the requested language, audience, slide count and template. If the template lacks a slot, put the content in the body instead of creating a new master.
+- Evidence per content page: `{file,page|slide|row|line|field,quote}` with a quote that occurs at that locator. Every displayed measured number must occur in that page's own evidence quotes; figure/table/page labels are locators, not measurements.
+
+## Validation and honest status
+- Deliverables: editable `deck.pptx`, `deck.pdf` plus per-page PNGs (or explicitly labeled non-PPTX-fidelity previews when no Office renderer exists), `pages.json`, `outline.json` (with per-page `planned_seconds` when a talk duration is requested), `evidence_map.json`, `data_map.json`, `layout_map.json`, `figure_map.json`, `diff.json`, `versions/`, `change_log.json`, `probe.json`, `run_log.json`, `result.json`.
+- `run_log.json` records the exact invocation and the package SHA-256; use it to prove which Skill version produced a result.
+- `result.json` mirrors every original `output_contract` key at the root and keeps `parse.status` separate from `case_status`. Only real checks yield `complete`; renderer absence, unresolved contract fields, missing evidence or failed layout checks give an honest `incomplete`/`blocked` result with reasons.
+- Rerunning finalize with unchanged `pages.json` reuses the version; a changed page source creates a new version with a per-page diff.
 
 ## Failure modes
-- Missing required input or unreadable source: record `missing_information`, set blocked, and preserve other usable artifacts.
-- Missing figure or bitmap-only values: cite the original figure without inventing data; record any unavailable requested redraw.
-- Font missing: use a discovered metric-compatible font and record substitution; do not override an inherited template theme unnecessarily.
-- Renderer unavailable: retain PPTX and labeled page-source previews, but leave PPTX fidelity incomplete.
-- Budget: 900 seconds and 64 model requests per case; one case per process, incremental saves, no external APIs.
+- Missing input or unreadable source: record `missing_information`, keep other artifacts, report `blocked`.
+- Missing figure, bitmap-only data, insufficient slots, missing font, slide-count overflow or export failure: state the limitation and the fallback used; never substitute generated imagery or guessed values.
+- Budget: 900 seconds and 64 model requests per case. Save early, keep reading passes short, and reserve time for one finalize plus repairs.

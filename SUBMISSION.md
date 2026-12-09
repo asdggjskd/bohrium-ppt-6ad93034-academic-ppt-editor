@@ -6,7 +6,9 @@
 
 ## 好作品
 
-入口为 `run.py --case <case.json> --out <输出目录> --work <工作目录>`，每次只处理一个案例。`prepare` 提取 PDF/PPTX/DOCX/CSV/Markdown 等实际材料，解析现成 deck、模板版式和运行环境；Agent 根据原始材料形成 `outline.json` 与唯一的页面事实源 `pages.json`；`finalize` 执行局部操作、逐页 diff、版本快照、模板内占位符填充、原生图表/表格、等比图片插入、备注写入、导出及校验。`rollback --version N` 从指定页面源恢复并生成可审计的新版本。
+入口为 `run.py --case <case.json> --out <输出目录> --work <工作目录>`，每次只处理一个案例。`prepare` 提取 PDF/PPTX/DOCX/CSV/Markdown 等实际材料，解析现成 deck、模板版式和运行环境，并输出 `figure_map.json`（每页真实 PDF 点坐标、栅格/矢量区域及邻近图注文本）与 `source_previews.json`（原页渲染图清单），供 Agent 核对原图位置；Agent 根据原始材料形成 `outline.json` 与唯一的页面事实源 `pages.json`；`finalize` 执行局部操作、逐页 diff、版本快照、模板内占位符填充、原生图表/表格、等比图片插入、备注写入、导出及校验。`rollback --version N` 从指定页面源恢复并生成可审计的新版本。
+
+裁剪框以 PDF 点为坐标单位，越界时与原页求交而非扩张；裁剪缓存键包含页码与矩形，因此微调裁剪框不会复用旧图。正文与视觉框的位置由确定性版式求解器决定：对每个冲突视觉枚举“正文止于其左/其上/视觉改排”，选取既能容纳文字又让所有视觉可放置的最大正文矩形，重排只缩放不裁切，结果写入 `layout_overlap` 检查。
 
 每页记录叙事角色、唯一主张、槽位、备注和 `{file,page|slide|row|line|field,quote}` 证据。校验器回查逐字引用与页内数字，拒绝占位图和无来源曲线。`result.json` 动态镜像原始 `output_contract` 的全部根字段，并分别记录 `parse.status`、`case_status`、不确定性、缺失信息和验证结果。纯文本模板只定义无母版输入时的学术版式；有模板时继承实际母版、主题和占位符。
 

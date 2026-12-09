@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Case result invariant; original output_contract fields are mirrored additionally",
+  "type": "object",
+  "required": ["case_id", "parse", "case_status", "artifact", "evidence", "verification", "change_log", "missing_information", "uncertainty"],
+  "properties": {
+    "case_id": {"type": "string"},
+    "parse": {
+      "type": "object",
+      "required": ["status", "notes"],
+      "properties": {"status": {"enum": ["ok", "partial", "failed"]}, "notes": {"type": "array"}}
+    },
+    "case_status": {"enum": ["complete", "incomplete", "blocked", "failed"]},
+    "status": {"enum": ["complete", "incomplete", "blocked", "failed"]},
+    "artifact": {
+      "type": "object",
+      "required": ["editable_source", "exports", "preview"],
+      "properties": {
+        "editable_source": {"type": "string"},
+        "page_source": {"type": "string"},
+        "exports": {"type": "array", "items": {"type": "string"}},
+        "preview": {"type": ["string", "null"]},
+        "previews": {"type": "array", "items": {"type": "string"}},
+        "renderer": {"type": "string"}
+      }
+    },
+    "pages": {"type": "array"},
+    "evidence": {"type": "array"},
+    "verification": {"type": "array", "items": {"type": "object", "required": ["check", "result"]}},
+    "change_log": {"type": "array"},
+    "missing_information": {"type": "array"},
+    "uncertainty": {"type": "array"},
+    "sources": {"type": "array"},
+    "versions": {"type": "array"}
+  }
+}

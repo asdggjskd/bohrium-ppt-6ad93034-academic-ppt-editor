@@ -12,7 +12,7 @@ import shutil
 import sys
 import traceback
 
-from lib.caseio import prepare_case, read_json, write_json
+from lib.caseio import prepare_case, read_json, render_source_previews, write_json
 from lib.deck import automatic_draft, ingest_starting_deck, render_deck, template_inventory
 from lib.evidence import apply_operations, diff_pages, outline_from_pages, verify_pages
 from lib.export import export_deck
@@ -108,6 +108,14 @@ def run(args: argparse.Namespace) -> int:
             layout_map = template_inventory(context.get("template"))
             write_json(out / "layout_map.json", layout_map)
             write_json(out / "source_inventory.json", read_json(work / "source_inventory.json"))
+            # Real source coordinates and page renders let the agent cite figures instead of guessing.
+            if (work / "figure_map.json").is_file():
+                shutil.copyfile(work / "figure_map.json", out / "figure_map.json")
+            preview_info = render_source_previews(sources, work)
+            write_json(work / "source_previews.json", preview_info)
+            for note in preview_info.get("notes", []):
+                context["parse"].setdefault("notes", []).append(note)
+            write_json(work / "case_context.json", context)
             pages_path = Path(args.pages).resolve() if args.pages else work / "pages.json"
             if not pages_path.exists():
                 draft = automatic_draft(context, sources, starting)

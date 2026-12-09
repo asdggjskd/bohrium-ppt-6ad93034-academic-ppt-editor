@@ -1,0 +1,23 @@
+{
+  "case_id": "example-synthetic-001",
+  "title": "Example: evidence-bound processing study",
+  "task_file": "task.md",
+  "materials": [
+    {"path": "source.md", "role": "source"}
+  ],
+  "slide_count": 5,
+  "audience": "Example reviewers",
+  "language": "en",
+  "output_contract": {
+    "type": "object",
+    "required": ["editable_presentation", "pages", "evidence", "verification", "change_log", "missing_information"],
+    "properties": {
+      "editable_presentation": {"type": "string"},
+      "pages": {"type": "array"},
+      "evidence": {"type": "array"},
+      "verification": {"type": "array"},
+      "change_log": {"type": "array"},
+      "missing_information": {"type": "array"}
+    }
+  }
+}

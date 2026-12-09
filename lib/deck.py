@@ -307,6 +307,57 @@ def _grouped(atoms: list[dict]) -> dict[str, list[dict]]:
     return groups
 
 
+def _figure_index(sources: list[dict]) -> dict[str, dict[int, list[dict]]]:
+    """Real figure regions per source page, extracted during prepare (never inferred)."""
+    index: dict[str, dict[int, list[dict]]] = {}
+    for record in sources:
+        pages = {}
+        for page in record.get("pages", []) or []:
+            figures = [figure for figure in page.get("figures", []) or [] if figure.get("rect")]
+            if figures:
+                pages[int(page["page"])] = figures
+        if pages:
+            index[record["file"]] = pages
+    return index
+
+
+FIGURE_ROLE_PRIORITY = {"result": 0, "method": 1, "problem": 2, "conclusion": 3, "limitation": 4, "content": 5}
+
+
+def _assign_source_figures(pages: list[dict], index: dict[str, dict[int, list[dict]]]) -> None:
+    """Attach each original figure once, to the strongest page whose evidence shares its source page.
+
+    Reusing one figure on every page would be worse than omitting it, and attaching a figure
+    from another page breaks the caption/content match. Figures that no evidence page claims
+    stay available to the agent through figure_map.json.
+    """
+    for page in pages:
+        quotes = {}
+        for item in page.get("evidence", []):
+            if item.get("file") and item.get("page"):
+                quotes.setdefault((item["file"], int(item["page"])), item.get("quote", ""))
+        page["_figure_evidence"] = quotes
+    for file, by_page in index.items():
+        for number in sorted(by_page):
+            for figure in by_page[number]:
+                eligible = [page for page in pages if (file, number) in page["_figure_evidence"]]
+                eligible.sort(key=lambda page: (FIGURE_ROLE_PRIORITY.get(page.get("role", "content"), 6),
+                                                len(page["visuals"])))
+                for page in eligible:
+                    capacity = 2 if page.get("role") == "result" else 1
+                    if len(page["visuals"]) >= capacity:
+                        continue
+                    quote = page["_figure_evidence"][(file, number)]
+                    caption = figure.get("caption_hint") or f"Original figure region on page {number} of {file}"
+                    page["visuals"].append({
+                        "id": f"{page['id']}-fig{len(page['visuals']) + 1}", "type": "source_figure",
+                        "file": file, "page": number, "rect": figure["rect"], "caption": caption,
+                        "source": [{"file": file, "page": number, "quote": figure.get("caption_hint") or quote}]})
+                    break
+    for page in pages:
+        page.pop("_figure_evidence", None)
+
+
 def automatic_draft(context: dict, sources: list[dict], starting: dict | None = None) -> dict:
     """Role-aware extractive fallback; the harness Agent should replace this with its synthesis."""
     constraints = context.get("constraints", {})
@@ -354,6 +405,7 @@ def automatic_draft(context: dict, sources: list[dict], starting: dict | None = 
                         "body": []},
               "notes": "State the topic and the source material, then outline the order of the evidence pages that follow.",
               "evidence": [], "visuals": []}]
+    figure_index = _figure_index(sources)
     for index, (role, batch) in enumerate(plan, 2):
         body = [atom["text"] for atom in batch]
         claim = body[0]
@@ -364,16 +416,20 @@ def automatic_draft(context: dict, sources: list[dict], starting: dict | None = 
                        None) or ROLE_TITLES.get(role, "Evidence")
         if any(atom.get("role") == "limitation" for atom in batch) and role == "conclusion":
             heading = "Limitations and conclusions" if not headings else heading
-        pages.append({"id": f"p{index:02d}", "role": role, "claim": claim, "layout": "title_and_content",
-                      "slots": {"title": heading, "body": body},
-                      "notes": f"Explain the {role} evidence quoted on this page and state what it does not show, "
-                               "then hand over to the next page.",
-                      "evidence": [_evidence_from(atom) for atom in batch], "visuals": []})
+        page = {"id": f"p{index:02d}", "role": role, "claim": claim, "layout": "title_and_content",
+                "slots": {"title": heading, "body": body},
+                "notes": f"Explain the {role} evidence quoted on this page and state what it does not show, "
+                         "then hand over to the next page.",
+                "evidence": [_evidence_from(atom) for atom in batch], "visuals": []}
+        # Figure binding happens once per deck so a figure cannot be duplicated across pages.
+        pages.append(page)
+    _assign_source_figures(pages, figure_index)
     meta = {"origin": "extractive_fallback",
             "warning": "Extractive fallback; Agent synthesis is required for the scientific narrative.",
             "language": constraints.get("language", "en"), "audience": constraints.get("audience"),
             "requested_slides": constraints.get("slide_count"),
-            "usable_source_sentences": available}
+            "usable_source_sentences": available,
+            "source_figures_attached": sum(len(page["visuals"]) for page in pages)}
     if available == 0:
         pages.append({"id": f"p{len(pages) + 1:02d}", "role": "content",
                       "claim": "No extractable scientific prose was found in the supplied material.",

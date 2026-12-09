@@ -1,0 +1,11 @@
+{
+  "operations": [
+    {
+      "op": "update_page",
+      "page_id": "p02",
+      "slots": {
+        "title": "Example: research question and protocol"
+      }
+    }
+  ]
+}

@@ -130,6 +130,79 @@ def task_text_for(case: dict, case_path: Path) -> tuple[str, str | None]:
     return "", None
 
 
+CAPTION_RE = re.compile(r"^\s*(?:figure|fig\.?|table|tab\.?|图|表|附图|附表)\s*[sS]?\d+", re.IGNORECASE)
+
+
+def _merge_boxes(boxes: list, gap: float = 12.0) -> list:
+    """Union nearby vector regions so a multi-path plot is offered as one crop candidate."""
+    import fitz  # type: ignore
+    merged: list[list] = []
+    for box in boxes:
+        if box.width < 1 or box.height < 1:
+            continue
+        target = None
+        for entry in merged:
+            grown = fitz.Rect(entry[0])
+            grown.x0 -= gap
+            grown.y0 -= gap
+            grown.x1 += gap
+            grown.y1 += gap
+            if grown.intersects(box):
+                target = entry
+                break
+        if target is None:
+            merged.append([fitz.Rect(box), 1])
+        else:
+            target[0] = target[0] | box
+            target[1] += 1
+    return merged
+
+
+def _page_figures(page) -> list[dict]:
+    """Real figure regions on a PDF page, with the page coordinate system the cropper expects."""
+    import fitz  # type: ignore
+    candidates = []
+    try:
+        for info in page.get_image_info():
+            box = fitz.Rect(info["bbox"])
+            if box.width >= 45 and box.height >= 45:
+                candidates.append({"kind": "raster", "rect": [round(v, 2) for v in box],
+                                   "area": round(box.width * box.height, 1)})
+    except Exception:
+        pass
+    try:
+        boxes = [fitz.Rect(drawing["rect"]) for drawing in page.get_drawings()]
+        merged = _merge_boxes(boxes)
+        for box, paths in merged:
+            if box.width >= 60 and box.height >= 60:
+                candidates.append({"kind": "vector", "rect": [round(v, 2) for v in box],
+                                   "paths": paths, "area": round(box.width * box.height, 1)})
+    except Exception:
+        pass
+    if not candidates:
+        return []
+    try:
+        blocks = [block for block in page.get_text("blocks") if len(block) >= 5 and CAPTION_RE.match(str(block[4]).strip())]
+    except Exception:
+        blocks = []
+    for candidate in candidates:
+        box = fitz.Rect(candidate["rect"])
+        best = None
+        for block in blocks:
+            caption_box = fitz.Rect(block[:4])
+            vertical = caption_box.y0 - box.y1 if caption_box.y0 >= box.y0 else box.y0 - caption_box.y1
+            horizontal_overlap = min(caption_box.x1, box.x1) - max(caption_box.x0, box.x0)
+            if vertical > 70 or horizontal_overlap < -30:
+                continue
+            score = abs(vertical)
+            if best is None or score < best[0]:
+                best = (score, str(block[4]).strip())
+        if best:
+            candidate["caption_hint"] = best[1][:300]
+        candidate["rect_pt"] = candidate["rect"]
+    return sorted(candidates, key=lambda item: (item["rect"][1], item["rect"][0]))
+
+
 def _pdf_record(path: Path) -> dict:
     record = {"file": path.name, "path": str(path), "kind": "pdf", "pages": [], "text": ""}
     try:
@@ -137,8 +210,11 @@ def _pdf_record(path: Path) -> dict:
         with fitz.open(path) as document:
             for index, page in enumerate(document):
                 text = page.get_text("text")
-                record["pages"].append({"page": index + 1, "text": text})
+                record["pages"].append({"page": index + 1, "text": text,
+                                        "width_pt": round(page.rect.width, 2), "height_pt": round(page.rect.height, 2),
+                                        "figures": _page_figures(page)})
         record["text"] = "\n\f\n".join(page["text"] for page in record["pages"])
+        record["figure_count"] = sum(len(page["figures"]) for page in record["pages"])
         return record
     except Exception as fitz_error:
         executable = shutil.which("pdftotext")
@@ -320,4 +396,55 @@ def prepare_case(case_file: str | Path, work_dir: str | Path) -> tuple[dict, lis
     write_json(work / "case_context.json", context)
     write_json(work / "source_text.json", {"sources": sources})
     write_json(work / "source_inventory.json", {"files": extracted, "task": Path(task_path).name if task_path else None})
+    figure_map = []
+    for record in sources:
+        if record.get("kind") != "pdf":
+            continue
+        pages = [{"page": page["page"], "width_pt": page.get("width_pt"), "height_pt": page.get("height_pt"),
+                  "figures": page.get("figures", [])} for page in record.get("pages", [])]
+        if any(page["figures"] for page in pages):
+            figure_map.append({"file": record["file"], "path": record["path"], "pages": pages})
+    write_json(work / "figure_map.json", {"sources": figure_map,
+                                          "note": "rect is in PDF points in the source page coordinate system; "
+                                                  "caption_hint is text found near the region, not a verified figure label."})
     return context, sources, missing
+
+
+def render_source_previews(sources: list[dict], work_dir: str | Path, max_pages: int = 24) -> dict:
+    """Render original PDF pages so the agent can verify figures visually before cropping.
+
+    Never a substitute for text extraction: it is an inspection aid with its own provenance,
+    and pages beyond the cap are listed instead of silently dropped.
+    """
+    work = Path(work_dir)
+    previews: dict[str, list] = {}
+    notes: list[str] = []
+    try:
+        import fitz  # type: ignore
+    except Exception as error:
+        return {"previews": {}, "notes": [f"Source page previews unavailable: {error}"]}
+    for record in sources:
+        if record.get("kind") != "pdf" or not record.get("path"):
+            continue
+        figures_by_page = {int(page["page"]): [figure["rect"] for figure in page.get("figures", [])]
+                           for page in record.get("pages", [])}
+        try:
+            with fitz.open(record["path"]) as document:
+                target = work / "source_pages" / Path(record["file"]).stem
+                target.mkdir(parents=True, exist_ok=True)
+                limit = min(document.page_count, max_pages)
+                entries = []
+                for index in range(limit):
+                    page = document[index]
+                    pixmap = page.get_pixmap(matrix=fitz.Matrix(1.3, 1.3), alpha=False)
+                    path = target / f"page-{index + 1:02d}.png"
+                    pixmap.save(path)
+                    entries.append({"page": index + 1, "image": str(path),
+                                    "figures": figures_by_page.get(index + 1, [])})
+                if document.page_count > limit:
+                    notes.append(f"{record['file']}: only the first {limit} of {document.page_count} pages were rendered for inspection.")
+                previews[record["file"]] = entries
+        except Exception as error:
+            notes.append(f"{record.get('file')}: page preview failed: {error}")
+    return {"previews": previews, "notes": notes}
+

@@ -26,6 +26,7 @@ One process handles one case. `pages.json` is the only content source; the rende
 - The draft already derives an editable column chart when several sentences state the same metric in the same unit under different conditions. Verify those values against the quotes and keep the chart only if it answers the page's question; otherwise delete it. Never widen a derived series with values from elsewhere.
 - Auto-placed visuals are assigned separate slots. If you declare `left/top/width/height` yourself, keep boxes and caption bands disjoint: `layout_visual_overlap` fails when two visuals cover each other.
 - Keep the requested language, audience, slide count and template. If the template lacks a slot, put the content in the body instead of creating a new master.
+- The draft matches an exact slide budget by merging or splitting evidence pages. If you add, delete or reorder pages, keep the requested count and rerun finalize so `slide_count` passes; never pad with empty or repeated pages.
 - Evidence per content page: `{file,page|slide|row|line|field,quote}` with a quote that occurs at that locator. Every displayed measured number must occur in that page's own evidence quotes; figure/table/page labels are locators, not measurements.
 
 ## Validation and honest status

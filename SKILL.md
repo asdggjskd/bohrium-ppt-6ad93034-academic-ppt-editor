@@ -23,6 +23,8 @@ One process handles one case. `pages.json` is the only content source; the rende
 - Condense source sentences into 3-5 short bullets (target <= 25 words each) instead of pasting paragraphs. Keep every measured value, unit, condition and qualifier verbatim; never round, extrapolate or merge unequal conditions.
 - Order results by the question they answer, and say in the notes why the next page follows. Notes are spoken narration plus limits of the evidence, not a copy of the bullets.
 - Prefer an original `source_figure` for microscopy, spectra, model diagrams and annotated plots. Redraw as `chart` only when categories and every series value are literally present in the cited table/text; bitmap-only values must stay as the original figure and be recorded as not redrawable.
+- The draft already derives an editable column chart when several sentences state the same metric in the same unit under different conditions. Verify those values against the quotes and keep the chart only if it answers the page's question; otherwise delete it. Never widen a derived series with values from elsewhere.
+- Auto-placed visuals are assigned separate slots. If you declare `left/top/width/height` yourself, keep boxes and caption bands disjoint: `layout_visual_overlap` fails when two visuals cover each other.
 - Keep the requested language, audience, slide count and template. If the template lacks a slot, put the content in the body instead of creating a new master.
 - Evidence per content page: `{file,page|slide|row|line|field,quote}` with a quote that occurs at that locator. Every displayed measured number must occur in that page's own evidence quotes; figure/table/page labels are locators, not measurements.
 

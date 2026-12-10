@@ -469,6 +469,52 @@ def _narrate(pages: list[dict]) -> None:
         page["notes"] = f"{claim} {narration}{transition}".strip()
 
 
+def _rebalance_plan(plan: list[tuple[str, list[dict]]], groups: dict[str, list[dict]], body_slots: int) -> list[tuple[str, list[dict]]]:
+    """Match an explicit slide budget by changing page granularity, never by inventing content.
+
+    Merging keeps the narrative order; splitting reuses only atoms already selected, and any
+    remaining pages are filled from source atoms that the first pass left unused.
+    """
+    if body_slots <= 0:
+        return []
+    plan = [(role, list(batch)) for role, batch in plan]
+    while len(plan) > body_slots:
+        merged = False
+        for index in range(len(plan) - 1, 0, -1):
+            if plan[index][0] == plan[index - 1][0]:
+                plan[index - 1][1].extend(plan[index][1])
+                del plan[index]
+                merged = True
+                break
+        if merged:
+            continue
+        # No same-role neighbours remain: fold the last batch into its predecessor.
+        if len(plan) > 1:
+            plan[-2][1].extend(plan[-1][1])
+            del plan[-1]
+        else:
+            break
+    used = {id(atom) for _role, batch in plan for atom in batch}
+    index = len(plan) - 1
+    while len(plan) < body_slots and index >= 0:
+        role, batch = plan[index]
+        if len(batch) > 1:
+            plan[index] = (role, batch[:-1])
+            plan.insert(index + 1, (role, batch[-1:]))
+            index = len(plan) - 1
+        else:
+            index -= 1
+    if len(plan) < body_slots:
+        for role in NARRATIVE_ORDER:
+            for atom in groups.get(role, []):
+                if len(plan) >= body_slots:
+                    break
+                if id(atom) not in used:
+                    plan.append((role, [atom]))
+                    used.add(id(atom))
+    return plan[:body_slots]
+
+
 def automatic_draft(context: dict, sources: list[dict], starting: dict | None = None) -> dict:
     """Role-aware extractive fallback; the harness Agent should replace this with its synthesis."""
     constraints = context.get("constraints", {})
@@ -479,9 +525,12 @@ def automatic_draft(context: dict, sources: list[dict], starting: dict | None = 
     atoms = _atoms(sources, context)
     groups = _grouped(atoms)
     available = sum(len(group) for group in groups.values())
-    target = constraints.get("slide_count") or constraints.get("max_slides")
+    exact_count = constraints.get("slide_count")
+    target = exact_count or constraints.get("max_slides") or constraints.get("min_slides")
     if not target:
         target = min(8, max(4, math.ceil(available / 2) + 1))
+    if constraints.get("min_slides") and not exact_count:
+        target = max(int(target), int(constraints["min_slides"]))
     body_slots = max(0, target - 1)
     # Distribute the slide budget across the narrative roles actually present in the material.
     # Batch per role (two evidence units per page), then emit in narrative order.
@@ -501,12 +550,18 @@ def automatic_draft(context: dict, sources: list[dict], starting: dict | None = 
         del queues["content"]
     plan: list[tuple[str, list[dict]]] = []
     round_index = 0
-    while len(plan) < body_slots and any(queues.values()):
+    # The queues are indexed, not consumed: the loop must stop once every batch has been used,
+    # otherwise an exact slide budget larger than the batch count would spin forever.
+    while len(plan) < body_slots and any(round_index < len(batch) for batch in queues.values()):
         for role in NARRATIVE_ORDER:
             batch = queues.get(role, [])
             if round_index < len(batch) and len(plan) < body_slots:
                 plan.append((role, batch[round_index]))
         round_index += 1
+    # An exact count is matched in both directions; a maximum only trims, a minimum only pads.
+    if (exact_count or (constraints.get("max_slides") and len(plan) > body_slots)
+            or (constraints.get("min_slides") and len(plan) < body_slots)):
+        plan = _rebalance_plan(plan, groups, body_slots)
     # "Untitled presentation" is python-pptx's default core title and must not win over the material.
     title = str(context.get("title") or "").strip()
     if not title or title.strip().lower() in {"untitled presentation", "untitled", "academic presentation", "presentation"}:

@@ -130,37 +130,6 @@ def task_text_for(case: dict, case_path: Path) -> tuple[str, str | None]:
     return "", None
 
 
-def _page_text(page) -> tuple[str, str]:
-    """Extract text in reading order, detecting a genuine two-column layout.
-
-    PyMuPDF's default order can interleave the two columns of a paper, which would mix
-    unrelated sentences into the same evidence quote. Column detection requires at least two
-    blocks on each side; anything spanning the gutter stays a header or footer.
-    """
-    blocks = [block for block in page.get_text("blocks") if len(block) >= 5 and str(block[4]).strip()]
-    if len(blocks) < 4:
-        return page.get_text("text"), "single-column"
-    width = page.rect.width or 1.0
-    left, right, spanning = [], [], []
-    for block in blocks:
-        x0, _y0, x1 = block[0], block[1], block[2]
-        if x1 <= width * 0.58:
-            left.append(block)
-        elif x0 >= width * 0.42:
-            right.append(block)
-        else:
-            spanning.append(block)
-    if len(left) < 2 or len(right) < 2:
-        return page.get_text("text"), "single-column"
-    top = min(block[1] for block in left + right)
-    header = [block for block in spanning if block[1] <= top + 5]
-    header_ids = {id(block) for block in header}
-    footer = [block for block in spanning if id(block) not in header_ids]
-    ordered = (sorted(header, key=lambda block: block[1]) + sorted(left, key=lambda block: block[1])
-               + sorted(right, key=lambda block: block[1]) + sorted(footer, key=lambda block: block[1]))
-    return "\n".join(str(block[4]).strip() for block in ordered), "two-column"
-
-
 CAPTION_RE = re.compile(r"^\s*(?:figure|fig\.?|table|tab\.?|图|表|附图|附表)\s*[sS]?\d+", re.IGNORECASE)
 
 
@@ -204,9 +173,9 @@ def _page_figures(page) -> list[dict]:
     try:
         drawings = page.get_drawings()
         capped = False
-        if len(drawings) > 250:
+        if len(drawings) > 500:
             # Merging is quadratic; keep the largest regions so a path-heavy plot cannot stall a case.
-            drawings = sorted(drawings, key=lambda item: abs(item["rect"].get_area()), reverse=True)[:250]
+            drawings = sorted(drawings, key=lambda item: abs(item["rect"].get_area()), reverse=True)[:500]
             capped = True
         boxes = [fitz.Rect(drawing["rect"]) for drawing in drawings]
         merged = _merge_boxes(boxes)
@@ -215,7 +184,7 @@ def _page_figures(page) -> list[dict]:
                 candidate = {"kind": "vector", "rect": [round(v, 2) for v in box],
                              "paths": paths, "area": round(box.width * box.height, 1)}
                 if capped:
-                    candidate["note"] = "Only the 250 largest vector regions were analysed on this path-heavy page."
+                    candidate["note"] = "Only the 500 largest vector regions were analysed on this path-heavy page."
                 candidates.append(candidate)
     except Exception:
         pass
@@ -249,12 +218,14 @@ def _pdf_record(path: Path) -> dict:
         import fitz  # type: ignore
         with fitz.open(path) as document:
             for index, page in enumerate(document):
-                text, layout = _page_text(page)
-                record["pages"].append({"page": index + 1, "text": text, "layout": layout,
+                # Keep the parser's native reading order. Column-wise reordering was implemented,
+                # measured, and reverted after a score regression: a false two-column detection
+                # scrambles evidence quotes, which costs more than it fixes.
+                text = page.get_text("text")
+                record["pages"].append({"page": index + 1, "text": text, "layout": "parser-order",
                                         "width_pt": round(page.rect.width, 2), "height_pt": round(page.rect.height, 2),
                                         "figures": _page_figures(page)})
         record["text"] = "\n\f\n".join(page["text"] for page in record["pages"])
-        record["two_column_pages"] = [page["page"] for page in record["pages"] if page["layout"] == "two-column"]
         record["figure_count"] = sum(len(page["figures"]) for page in record["pages"])
         return record
     except Exception as fitz_error:

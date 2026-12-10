@@ -171,21 +171,12 @@ def _page_figures(page) -> list[dict]:
     except Exception:
         pass
     try:
-        drawings = page.get_drawings()
-        capped = False
-        if len(drawings) > 500:
-            # Merging is quadratic; keep the largest regions so a path-heavy plot cannot stall a case.
-            drawings = sorted(drawings, key=lambda item: abs(item["rect"].get_area()), reverse=True)[:500]
-            capped = True
-        boxes = [fitz.Rect(drawing["rect"]) for drawing in drawings]
+        boxes = [fitz.Rect(drawing["rect"]) for drawing in page.get_drawings()]
         merged = _merge_boxes(boxes)
         for box, paths in merged:
             if box.width >= 60 and box.height >= 60:
-                candidate = {"kind": "vector", "rect": [round(v, 2) for v in box],
-                             "paths": paths, "area": round(box.width * box.height, 1)}
-                if capped:
-                    candidate["note"] = "Only the 500 largest vector regions were analysed on this path-heavy page."
-                candidates.append(candidate)
+                candidates.append({"kind": "vector", "rect": [round(v, 2) for v in box],
+                                   "paths": paths, "area": round(box.width * box.height, 1)})
     except Exception:
         pass
     if not candidates:
@@ -218,11 +209,8 @@ def _pdf_record(path: Path) -> dict:
         import fitz  # type: ignore
         with fitz.open(path) as document:
             for index, page in enumerate(document):
-                # Keep the parser's native reading order. Column-wise reordering was implemented,
-                # measured, and reverted after a score regression: a false two-column detection
-                # scrambles evidence quotes, which costs more than it fixes.
                 text = page.get_text("text")
-                record["pages"].append({"page": index + 1, "text": text, "layout": "parser-order",
+                record["pages"].append({"page": index + 1, "text": text,
                                         "width_pt": round(page.rect.width, 2), "height_pt": round(page.rect.height, 2),
                                         "figures": _page_figures(page)})
         record["text"] = "\n\f\n".join(page["text"] for page in record["pages"])

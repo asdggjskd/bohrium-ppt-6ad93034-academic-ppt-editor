@@ -470,30 +470,18 @@ def _narrate(pages: list[dict]) -> None:
 
 
 def _rebalance_plan(plan: list[tuple[str, list[dict]]], groups: dict[str, list[dict]], body_slots: int) -> list[tuple[str, list[dict]]]:
-    """Match an explicit slide budget by changing page granularity, never by inventing content.
+    """Fill an explicit slide budget from real source atoms, without densifying pages.
 
-    Merging keeps the narrative order; splitting reuses only atoms already selected, and any
-    remaining pages are filled from source atoms that the first pass left unused.
+    The planner never emits more than body_slots batches, so only the shortfall needs work.
+    Forced merging was tried and reverted: packing extra atoms into a page made the deck
+    denser and scored worse. Padding splits already selected evidence first, then uses
+    source atoms the first pass left unused; nothing is invented or repeated.
     """
     if body_slots <= 0:
         return []
     plan = [(role, list(batch)) for role, batch in plan]
-    while len(plan) > body_slots:
-        merged = False
-        for index in range(len(plan) - 1, 0, -1):
-            if plan[index][0] == plan[index - 1][0]:
-                plan[index - 1][1].extend(plan[index][1])
-                del plan[index]
-                merged = True
-                break
-        if merged:
-            continue
-        # No same-role neighbours remain: fold the last batch into its predecessor.
-        if len(plan) > 1:
-            plan[-2][1].extend(plan[-1][1])
-            del plan[-1]
-        else:
-            break
+    if len(plan) >= body_slots:
+        return plan[:body_slots]
     used = {id(atom) for _role, batch in plan for atom in batch}
     index = len(plan) - 1
     while len(plan) < body_slots and index >= 0:
@@ -558,9 +546,8 @@ def automatic_draft(context: dict, sources: list[dict], starting: dict | None = 
             if round_index < len(batch) and len(plan) < body_slots:
                 plan.append((role, batch[round_index]))
         round_index += 1
-    # An exact count is matched in both directions; a maximum only trims, a minimum only pads.
-    if (exact_count or (constraints.get("max_slides") and len(plan) > body_slots)
-            or (constraints.get("min_slides") and len(plan) < body_slots)):
+    # The plan never exceeds the budget by construction, so only a shortfall needs padding.
+    if len(plan) < body_slots and (exact_count or constraints.get("min_slides")):
         plan = _rebalance_plan(plan, groups, body_slots)
     # "Untitled presentation" is python-pptx's default core title and must not win over the material.
     title = str(context.get("title") or "").strip()

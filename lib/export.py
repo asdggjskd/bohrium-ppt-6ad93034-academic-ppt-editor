@@ -121,19 +121,23 @@ def _chart_svg(visual: dict, x: float, y: float, w: float, h: float, unit: float
     values = [float(value) for item in series for value in item.get("values", [])]
     if not categories or not values:
         return []
-    kind = str(visual.get("chart", "column")).lower()
-    left, top = x + 0.25 * unit, y + 0.4 * unit
-    plot_w, plot_h = max(unit, w - 0.5 * unit), max(unit, h - 1.05 * unit)
+    kind = str(visual.get("chart", visual.get("chart_type", "column"))).lower()
     maximum, minimum = max(max(values), 0.0), min(min(values), 0.0)
     span = (maximum - minimum) or (abs(maximum) or 1.0)
-    parts = [f'<text x="{x:.1f}" y="{y + 0.22 * unit:.1f}" font-size="{0.15 * unit:.1f}" fill="#17233C">'
-             f'{html.escape(str(visual.get("caption", "")))}</text>',
-             f'<line x1="{left:.1f}" y1="{top + plot_h:.1f}" x2="{left + plot_w:.1f}" y2="{top + plot_h:.1f}" stroke="#9AA7B5" stroke-width="1"/>']
+    # Title and caption are both drawn, and each reserves its own row above the plot area.
+    headers = [str(visual.get("title") or ""), str(visual.get("caption") or "")]
+    headers = [line for line in headers if line]
+    parts = []
+    for row, line in enumerate(headers):
+        parts.append(f'<text x="{x:.1f}" y="{y + (0.2 + 0.2 * row) * unit:.1f}" font-size="{0.14 * unit:.1f}" '
+                     f'fill="#17233C">{html.escape(line)[:160]}</text>')
+    left = x + 0.25 * unit
+    top = y + (0.35 + 0.22 * len(headers)) * unit
+    plot_w = max(unit, w - 0.5 * unit)
+    plot_h = max(unit * 0.7, h - (0.75 + 0.22 * len(headers)) * unit)
+    parts.append(f'<line x1="{left:.1f}" y1="{top + plot_h:.1f}" x2="{left + plot_w:.1f}" y2="{top + plot_h:.1f}" '
+                 f'stroke="#9AA7B5" stroke-width="1"/>')
     label_size = 0.115 * unit
-    # Reserve a row under the caption so the tallest bar's value label cannot collide with it.
-    if visual.get("caption"):
-        top += 0.24 * unit
-        plot_h = max(unit * 0.7, plot_h - 0.24 * unit)
     for series_index, item in enumerate(series):
         color = CHART_COLORS[series_index % len(CHART_COLORS)]
         points = []

@@ -358,6 +358,117 @@ def _assign_source_figures(pages: list[dict], index: dict[str, dict[int, list[di
         page.pop("_figure_evidence", None)
 
 
+def condense_bullets(text: str, limit: int = 170, max_bullets: int = 2) -> list[str]:
+    """Split a source sentence into readable bullets without touching its measured values.
+
+    Splitting happens only at clause boundaries; a number is never truncated or rewritten,
+    so the evidence verifier still finds every displayed value in the original quote.
+    """
+    text = " ".join(str(text).split())
+    if len(text) <= limit:
+        return [text]
+    clauses = [clause.strip() for clause in re.split(r"(?<=[,;])\s+", text) if clause.strip()]
+    bullets, current = [], ""
+    for clause in clauses:
+        candidate = f"{current} {clause}".strip()
+        if current and len(candidate) > limit:
+            bullets.append(current)
+            current = clause
+            if len(bullets) >= max_bullets:
+                break
+        else:
+            current = candidate
+    if current and len(bullets) < max_bullets:
+        bullets.append(current)
+    return bullets or [text]
+
+
+MEASUREMENT_RE = re.compile(
+    r"^(?P<condition>[A-Z][A-Za-z0-9 ;/()\-]{2,70}?)\s+"
+    r"(?:gave|yielded|reached|showed|produced|exhibited|displayed|achieved|reported|resulted\s+in)\s+"
+    r"(?:a|an|the)?\s*(?:mean|average|maximum|minimum|max|min|peak|median)?\s*"
+    r"(?P<metric>[a-z][a-z\- ]{2,40}?)\s+(?:of|to|=|:)\s*"
+    r"(?P<value>\d+(?:\.\d+)?)\s*(?P<unit>[A-Za-z%][A-Za-z0-9%/\-]{0,12})\.?$")
+
+
+def _measurement(atom: dict) -> dict | None:
+    """A single literal 'condition ... metric of value unit' statement, if the sentence really is one."""
+    main_clause = atom["text"].split(",")[0].strip()
+    match = MEASUREMENT_RE.match(main_clause)
+    if not match:
+        return None
+    data = match.groupdict()
+    data["value"] = float(data["value"])
+    data["metric"] = " ".join(data["metric"].split()).lower()
+    data["condition"] = " ".join(data["condition"].split())
+    data["atom"] = atom
+    return data
+
+
+def _shared_prefix(labels: list[str]) -> str:
+    """Remove only the words every condition shares, keeping the discriminating part as the axis label."""
+    if not labels:
+        return ""
+    prefix = labels[0]
+    for label in labels[1:]:
+        while prefix and not label.startswith(prefix):
+            prefix = prefix[:-1]
+    end = prefix.rfind(" ")
+    return prefix[:end + 1] if end > 0 else ""
+
+
+def _derive_chart(batch: list[dict]) -> dict | None:
+    """Build an editable chart only when several sentences state the same metric in the same unit.
+
+    Values and categories are copied from those sentences; if the material does not state a
+    comparable series, no chart is produced and the original figure remains the only option.
+    """
+    measurements = [measurement for measurement in (_measurement(atom) for atom in batch) if measurement]
+    if len(measurements) < 2:
+        return None
+    keys = {(item["metric"], item["unit"]) for item in measurements}
+    if len(keys) != 1:
+        return None
+    metric, unit = keys.pop()
+    if not 2 <= len(measurements) <= 6:
+        return None
+    conditions = [item["condition"] for item in measurements]
+    if len(set(conditions)) != len(conditions):
+        return None
+    prefix = _shared_prefix(conditions)
+    categories = [condition[len(prefix):].strip() or condition for condition in conditions]
+    sources = [_evidence_from(item["atom"]) for item in measurements]
+    return {"type": "chart", "chart": "column", "chart_type": "column",
+            "title": f"{metric.capitalize()} by condition ({unit})",
+            "categories": categories,
+            "series": [{"name": f"{metric} ({unit})", "values": [item["value"] for item in measurements],
+                        "source": sources}],
+            "caption": f"Values copied verbatim from the cited sentences; unit {unit}.",
+            "source": sources}
+
+
+ROLE_NARRATION = {
+    "problem": "Frame the gap and the objective before moving to the design.",
+    "method": "Explain why this design answers the question and name the controlled conditions.",
+    "result": "Read the values with their units and conditions, then state what they do not show.",
+    "limitation": "Separate the limits the material reports from what this deck could not verify.",
+    "conclusion": "Close at the strength of the reported evidence, not beyond it.",
+    "content": "Connect this evidence to the page claim.",
+    "title": "State the topic, the source material and the order of the evidence pages.",
+}
+
+
+def _narrate(pages: list[dict]) -> None:
+    """Notes are narration for delivery: the claim, how to present it, and the hand-over."""
+    for index, page in enumerate(pages):
+        claim = str(page.get("claim") or page.get("slots", {}).get("title", "")).strip()
+        narration = ROLE_NARRATION.get(page.get("role", "content"), ROLE_NARRATION["content"])
+        following = pages[index + 1] if index + 1 < len(pages) else None
+        transition = (f" Next: {following['slots'].get('title', following.get('role', 'the next page'))}."
+                      if following else " Final page: invite questions and keep the cited figures available.")
+        page["notes"] = f"{claim} {narration}{transition}".strip()
+
+
 def automatic_draft(context: dict, sources: list[dict], starting: dict | None = None) -> dict:
     """Role-aware extractive fallback; the harness Agent should replace this with its synthesis."""
     constraints = context.get("constraints", {})
@@ -406,9 +517,13 @@ def automatic_draft(context: dict, sources: list[dict], starting: dict | None = 
               "notes": "State the topic and the source material, then outline the order of the evidence pages that follow.",
               "evidence": [], "visuals": []}]
     figure_index = _figure_index(sources)
+    batches: dict[str, list[dict]] = {}
     for index, (role, batch) in enumerate(plan, 2):
-        body = [atom["text"] for atom in batch]
-        claim = body[0]
+        body = []
+        for atom in batch:
+            body.extend(condense_bullets(atom["text"]))
+        body = body[:5]
+        claim = body[0] if body else ROLE_TITLES.get(role, "Evidence")
         # A page title should name the section the evidence came from. When the material has
         # only the document-level heading, the narrative role is the informative label.
         headings = [atom.get("heading") for atom in batch if atom.get("heading")]
@@ -423,13 +538,23 @@ def automatic_draft(context: dict, sources: list[dict], starting: dict | None = 
                 "evidence": [_evidence_from(atom) for atom in batch], "visuals": []}
         # Figure binding happens once per deck so a figure cannot be duplicated across pages.
         pages.append(page)
+        batches[page["id"]] = batch
     _assign_source_figures(pages, figure_index)
+    for page in pages:
+        if page.get("role") == "result" and len(page["visuals"]) < 2:
+            chart = _derive_chart(batches.get(page["id"], []))
+            if chart:
+                chart["id"] = f"{page['id']}-chart1"
+                page["visuals"].append(chart)
+    _narrate(pages)
     meta = {"origin": "extractive_fallback",
             "warning": "Extractive fallback; Agent synthesis is required for the scientific narrative.",
             "language": constraints.get("language", "en"), "audience": constraints.get("audience"),
             "requested_slides": constraints.get("slide_count"),
             "usable_source_sentences": available,
-            "source_figures_attached": sum(len(page["visuals"]) for page in pages)}
+            "source_figures_attached": sum(1 for page in pages for visual in page["visuals"]
+                                           if visual.get("type") == "source_figure"),
+            "derived_charts": sum(1 for page in pages for visual in page["visuals"] if visual.get("type") == "chart")}
     if available == 0:
         pages.append({"id": f"p{len(pages) + 1:02d}", "role": "content",
                       "claim": "No extractable scientific prose was found in the supplied material.",
@@ -959,6 +1084,37 @@ def _avoid_visual_overlap(body_shape, planned: list[dict], body_items: list[str]
                                 "without changing content."}]
 
 
+def _auto_box(position: int, count: int) -> tuple[float, float, float, float]:
+    """Deterministic slots for visuals that declare no geometry of their own.
+
+    Previously every auto-placed visual shared one default box, so a page with an original
+    figure and a derived chart drew them on top of each other. Slots are stacked with room
+    for the caption band; declared coordinates are never overridden.
+    """
+    if count <= 1:
+        return (7.15, 1.45, 5.45, 4.55)
+    if count == 2:
+        return (7.15, 1.45 + position * 2.45, 5.45, 2.0)
+    column, row = position % 2, position // 2
+    return (6.55 + column * 3.3, 1.45 + row * 2.45, 3.05, 2.0)
+
+
+def _visual_pair_checks(page_id: str, planned: list[dict]) -> list[dict]:
+    """Verify the final visual boxes do not cover each other, captions included."""
+    checks = []
+    boxes = [(plan["box"][0], plan["box"][1], plan["box"][2],
+              plan["box"][3] + (0.45 if plan["visual"].get("caption") else 0.2)) for plan in planned]
+    offenders = []
+    for first in range(len(planned)):
+        for second in range(first + 1, len(planned)):
+            if _rects_overlap(boxes[first], boxes[second]):
+                offenders.append([planned[first]["visual"].get("id"), planned[second]["visual"].get("id")])
+    if planned:
+        checks.append({"check": f"layout_visual_overlap:{page_id}", "result": "fail" if offenders else "pass",
+                       "detail": offenders or "Visual boxes and their caption bands are disjoint."})
+    return checks
+
+
 def _fit_box_to_slide(box: tuple[float, float, float, float], slide_width: float, slide_height: float,
                       caption: bool) -> tuple[tuple[float, float, float, float], float]:
     """Scale a visual box uniformly into the actual slide, preserving its aspect and composition."""
@@ -1047,9 +1203,15 @@ def render_deck(pages_doc: dict, context: dict, work_dir: str | Path, destinatio
         canvas_width = presentation.slide_width / 914400
         canvas_height = presentation.slide_height / 914400
         planned = []
+        automatic = [visual for visual in visuals
+                     if not any(key in visual for key in ("left", "top", "width", "height"))]
+        auto_positions = {id(visual): position for position, visual in enumerate(automatic)}
         for visual_index, visual in enumerate(visuals, 1):
-            raw_box = (float(visual.get("left", 7.15)), float(visual.get("top", 1.45)),
-                       float(visual.get("width", 5.45)), float(visual.get("height", 4.55)))
+            if id(visual) in auto_positions:
+                raw_box = _auto_box(auto_positions[id(visual)], len(automatic))
+            else:
+                raw_box = (float(visual.get("left", 7.15)), float(visual.get("top", 1.45)),
+                           float(visual.get("width", 5.45)), float(visual.get("height", 4.55)))
             box, scale = _fit_box_to_slide(raw_box, canvas_width, canvas_height, bool(visual.get("caption")))
             planned.append({"visual": visual, "index": visual_index, "box": box, "scale": scale,
                             "raw_box": raw_box})
@@ -1065,6 +1227,7 @@ def render_deck(pages_doc: dict, context: dict, work_dir: str | Path, destinatio
                                                          settings.get("body_size_pt"), canvas_width, canvas_height)
             for adjustment in adjustments:
                 checks.append({"check": f"layout_overlap:{page.get('id', index)}", **adjustment})
+            checks.extend(_visual_pair_checks(str(page.get("id", index)), planned))
         fit = _set_body(body_shape, body, font["path"], initial_size=settings.get("body_size_pt"))
         checks.append({"check": f"text_overflow:{page.get('id', index)}", **fit})
         subtitle = page.get("slots", {}).get("subtitle")

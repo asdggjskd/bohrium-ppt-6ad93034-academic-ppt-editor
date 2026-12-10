@@ -142,7 +142,7 @@ def completion_status(parse_status: str, input_missing: list[dict], contract_mis
         return "blocked"
     critical_prefixes = ("evidence", "page_evidence", "number", "speaker_notes", "text_overflow", "editable_pptx",
                          "office_pdf_export", "pptx_preview_fidelity", "preview", "slide_count", "chart", "visual",
-                         "layout_bounds", "layout_overlap", "notes_embedding")
+                         "layout_bounds", "layout_overlap", "layout_visual_overlap", "notes_embedding")
     failed = [check for check in checks if check.get("result") == "fail" and str(check.get("check", "")).startswith(critical_prefixes)]
     return "incomplete" if failed else "complete"
 

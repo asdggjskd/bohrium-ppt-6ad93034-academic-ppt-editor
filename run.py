@@ -276,21 +276,6 @@ def run(args: argparse.Namespace) -> int:
             result["uncertainty"].append("PPTX rendering fidelity remains unchecked because no Office renderer completed.")
         if not context.get("template"):
             result["uncertainty"].append("No organizer template was discovered; the built-in academic layout was used.")
-        counts = {"pass": 0, "fail": 0, "warning": 0}
-        for check in result["verification"]:
-            counts[check.get("result")] = counts.get(check.get("result"), 0) + 1
-        result["verification_summary"] = {**counts, "total": len(result["verification"])}
-        content_pages = [page for page in pages_doc["pages"] if page.get("role") != "title"]
-        result["evidence_coverage"] = {
-            "content_pages": len(content_pages),
-            "pages_with_evidence": sum(1 for page in content_pages if page.get("evidence")),
-            "evidence_rows": len(evidence_rows),
-            "failed_number_checks": sum(1 for check in result["verification"]
-                                        if str(check.get("check", "")).startswith("number") and check.get("result") == "fail"),
-            "figures": sum(1 for page in content_pages for visual in page.get("visuals", [])
-                           if visual.get("type") == "source_figure"),
-            "charts": sum(1 for page in content_pages for visual in page.get("visuals", [])
-                          if visual.get("type") == "chart")}
         result["finished_at"] = utc_now()
         write_json(out / "result.json", result)
         return 0

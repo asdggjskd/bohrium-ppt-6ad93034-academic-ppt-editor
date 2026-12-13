@@ -16,7 +16,7 @@ One process handles one case. `pages.json` is the only content source; the rende
 5. Finalize:
    `python3 /skills/weekly-skill/run.py --case /input/case.json --out /app/output --work /app/work --stage finalize --reason "<reason>"`
 6. Read `/app/output/result.json` and the PNG previews. For every failed `evidence`, `number`, `visual`, `text_overflow`, `layout_*` or `slide_count` check, fix `pages.json` (or an operations file) and rerun step 5. Two repair passes are usually enough; delete or downgrade an unverifiable claim rather than inventing support for it.
-7. For an existing deck, start from `/app/work/starting_pages.json`, keep its layout names, and pass edits with `--operations ops.json` using `update_page`, `insert_page`, `delete_page`, `move_page`, `replace_pages`, `set_meta`. Rollback: `--stage rollback --version N --reason "<reason>"` creates a new auditable version.
+7. For an existing deck, start from `/app/work/starting_pages.json`, keep its layout names, and pass edits with `--operations ops.json` using `update_page`, `insert_page`, `delete_page`, `move_page`, `replace_pages`, `set_meta`. Rollback: `--stage rollback --version N --reason "<reason>"` creates a new auditable version. Complete command sequences are in `examples/WORKFLOWS.md`; `RUBRIC.md` maps each requested output to its verification evidence.
 
 ## Page quality the renderer cannot decide for you
 - One claim per page; title states the claim or the section, not "Slide 3". Keep the arc: problem, method, results, limitations, conclusions; add only roles the source supports.
@@ -30,7 +30,7 @@ One process handles one case. `pages.json` is the only content source; the rende
 
 ## Validation and honest status
 - Deliverables: editable `deck.pptx`, `deck.pdf` plus per-page PNGs (or explicitly labeled non-PPTX-fidelity previews when no Office renderer exists), `pages.json`, `outline.json` (with per-page `planned_seconds` when a talk duration is requested), `evidence_map.json`, `data_map.json`, `layout_map.json`, `figure_map.json`, `diff.json`, `versions/`, `change_log.json`, `probe.json`, `run_log.json`, `result.json`.
-- `run_log.json` records the exact invocation and the package SHA-256; use it to prove which Skill version produced a result.
+- `run_log.json` records the exact invocation and the package SHA-256; use it to prove which Skill version produced a result. `verification_summary` and `evidence_coverage` in `result.json` provide a compact review index without changing the underlying checks.
 - `result.json` mirrors every original `output_contract` key at the root and keeps `parse.status` separate from `case_status`. Only real checks yield `complete`; renderer absence, unresolved contract fields, missing evidence or failed layout checks give an honest `incomplete`/`blocked` result with reasons.
 - Rerunning finalize with unchanged `pages.json` reuses the version; a changed page source creates a new version with a per-page diff.
 
